@@ -119,59 +119,6 @@
     </tr>
 </table>
 
-<h4>AgentRemoteConfig from server files</h4>
-<p>Files must be under <code>/home/splunker/configs</code>. The empty name is the instance configuration; addon configuration uses its package name and role <code>addon-config</code>. Generating does not send the message. The complete map is sent when you choose Send.</p>
-<form id="remote-config-table">
-    <table>
-        <thead><tr><th>Name</th><th>Server file path</th><th>Content type</th><th>Role</th><th>Actions</th></tr></thead>
-        <tbody id="remote-config-rows"></tbody>
-        <tfoot><tr><td colspan="4"></td><td><button type="button" id="remote-config-add">Add configuration</button></td></tr></tfoot>
-    </table>
-    <button type="submit">Generate Configuration Message</button>
-    <p id="remote-config-status" role="status"></p>
-</form>
-<template id="remote-config-row"><tr>
-    <td><input name="name" aria-label="Configuration name" placeholder="empty for instance"></td>
-    <td><input name="path" aria-label="Server file path" required placeholder="/home/splunker/configs/collector.yaml"></td>
-    <td><input name="contentType" aria-label="Content type" placeholder="text/yaml"></td>
-    <td><input name="role" aria-label="Role" placeholder="addon-config"></td>
-    <td><button type="button">Remove</button></td>
-</tr></template>
-<form action="/save_config" method="post" onsubmit="return confirm('Send this complete configuration map to the agent?')">
-    <input type="hidden" name="instanceid" value="{{.InstanceIdStr}}">
-    <label for="remote-config-json">AgentRemoteConfig JSON:</label><br>
-    <textarea id="remote-config-json" name="remote_config_json" rows="12" style="width:100%;box-sizing:border-box" required></textarea><br>
-    <button type="submit">Send Configuration Message</button>
-</form>
-<script>
-(() => {
-    const form = document.getElementById("remote-config-table");
-    const rows = document.getElementById("remote-config-rows");
-    const status = document.getElementById("remote-config-status");
-    const output = document.getElementById("remote-config-json");
-    const readRows = () => Array.from(rows.rows, row => Object.fromEntries(Array.from(row.querySelectorAll("input"), input => [input.name, input.value])));
-    function addRow() {
-        const row = document.getElementById("remote-config-row").content.firstElementChild.cloneNode(true);
-        row.querySelector("button").addEventListener("click", () => row.remove());
-        rows.append(row);
-    }
-    document.getElementById("remote-config-add").addEventListener("click", addRow);
-    addRow();
-    form.addEventListener("submit", async event => {
-        event.preventDefault();
-        const current = readRows();
-        status.textContent = "Reading configuration files…";
-        try {
-            const response = await fetch("/prepare_remote_config", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(current)});
-            if (!response.ok) throw new Error((await response.text()).trim());
-            const message = await response.text();
-            if (JSON.stringify(current) !== JSON.stringify(readRows())) throw new Error("The table changed. Generate the message again.");
-            output.value = message;
-            status.textContent = "Message generated. Review it before sending.";
-        } catch (error) { status.textContent = error.message; }
-    });
-})();
-</script>
 
 </details>
 
@@ -242,7 +189,7 @@
 </details>
 
 <details class="agent-section"{{if .PackagesAvailableError}} open{{end}}>
-<summary><h3>Packages Available</h3></summary>
+<summary><h3>Subpackages</h3></summary>
 <p>
     Send a ServerToAgent PackagesAvailable offer. Use ProtoJSON field names; byte fields such as
     contentHash and allPackagesHash must be Base64 encoded. The package URL must be reachable by the agent.
@@ -254,22 +201,30 @@
 {{end}}
 <form id="package-table-form" data-agent="{{.InstanceIdStr}}">
     <table>
-        <thead><tr><th scope="col">Name</th><th scope="col">Version</th><th scope="col">Download URL</th><th scope="col">Actions</th></tr></thead>
+        <thead><tr><th scope="col">Name</th><th scope="col">Version</th><th scope="col">Download URL</th><th scope="col">Enabled</th><th scope="col">Actions</th></tr></thead>
         <tbody id="package-table-rows"></tbody>
-        <tfoot><tr><td colspan="3"></td><td><button type="button" id="package-add-row">Add package</button></td></tr></tfoot>
+        <tfoot><tr><td colspan="4"></td><td><button type="button" id="package-add-row">Add package</button></td></tr></tfoot>
     </table>
-    <p>Use a name such as <code>file:smoke</code> for an addon. Leave the name blank for the Collector binary.</p>
-    <button type="submit" id="package-done">Generate Packages Message</button>
+    <p>Enter TA package names such as <code>splunk_ta:Splunk_TA_nix</code>. The checkbox sets <code>[install] state</code>. Generating prepares both complete maps; it does not send them.</p>
+<p>Each message is a complete assignment: omitted packages can be removed, and omitted remote configuration entries can be cleared. Send configuration before packages to ensure a disabled TA is never installed enabled.</p>
+    <button type="submit" id="package-done">Generate Message</button>
     <p id="package-prepare-status" role="status"></p>
 </form>
 <template id="package-table-row">
     <tr>
-        <td><input name="name" aria-label="Name" placeholder="file:smoke"></td>
+        <td><input name="name" aria-label="Name" placeholder="splunk_ta:Splunk_TA_nix" required></td>
         <td><input name="version" aria-label="Version" required></td>
         <td><input type="url" name="downloadUrl" aria-label="Download URL" size="45" required></td>
+        <td><input type="checkbox" name="enabled" aria-label="Enabled" checked></td>
         <td><button type="button">Remove</button></td>
     </tr>
 </template>
+<form action="/save_config" method="post" onsubmit="return confirm('Send this complete configuration map to the agent?')">
+    <input type="hidden" name="instanceid" value="{{.InstanceIdStr}}">
+    <label for="remote-config-json">AgentRemoteConfig JSON:</label><br>
+    <textarea id="remote-config-json" name="remote_config_json" rows="12" style="width:100%;box-sizing:border-box" required></textarea><br>
+    <button type="submit">Send Configuration Message</button>
+</form>
 <form action="/send_packages_available" method="post" onsubmit="return confirm('Send this package offer to the agent?')">
     <input type="hidden" name="instanceid" value="{{ .InstanceIdStr }}"/>
     <label for="packages_available">PackagesAvailable JSON:</label><br/>
@@ -285,11 +240,23 @@
     const status = document.getElementById("package-prepare-status");
     const done = document.getElementById("package-done");
     const offer = document.getElementById("packages_available");
+    const config = document.getElementById("remote-config-json");
     const draftKey = "opamp-package-rows:" + form.dataset.agent;
+    const messageKey = "opamp-subpackage-messages:" + form.dataset.agent;
+    let generated = false;
+
+    function invalidate() {
+        if (!generated) return;
+        offer.value = "";
+        config.value = "";
+        generated = false;
+        try { sessionStorage.removeItem(messageKey); } catch {}
+        status.textContent = "The table changed. Generate both messages again.";
+    }
 
     function readRows() {
         return Array.from(rows.rows, row => Object.fromEntries(
-            Array.from(row.querySelectorAll("input"), input => [input.name, input.value.trim()])
+            Array.from(row.querySelectorAll("input"), input => [input.name, input.type === "checkbox" ? input.checked : input.value.trim()])
         ));
     }
 
@@ -304,10 +271,12 @@
     function addRow(values = {}) {
         const row = rowTemplate.content.firstElementChild.cloneNode(true);
         for (const input of row.querySelectorAll("input")) {
-            input.value = values[input.name] || "";
+            if (input.type === "checkbox") input.checked = values[input.name] === undefined ? true : values[input.name] === true;
+            else input.value = values[input.name] || "";
         }
         row.querySelector("button").addEventListener("click", () => {
             row.remove();
+            invalidate();
             saveDraft();
         });
         rows.append(row);
@@ -323,9 +292,23 @@
     for (const row of Array.isArray(draft) ? draft : [{}]) {
         addRow(row);
     }
-    form.addEventListener("input", saveDraft);
+    try {
+        const saved = JSON.parse(sessionStorage.getItem(messageKey));
+        if (saved && JSON.stringify(saved.rows) === JSON.stringify(readRows())) {
+            offer.value = saved.offer;
+            config.value = saved.config;
+            generated = true;
+        }
+    } catch {}
+    form.addEventListener("input", () => { invalidate(); saveDraft(); });
+    for (const field of [offer, config]) field.addEventListener("input", () => {
+        if (generated) {
+            try { sessionStorage.setItem(messageKey, JSON.stringify({rows: readRows(), offer: offer.value, config: config.value})); } catch {}
+        }
+    });
     document.getElementById("package-add-row").addEventListener("click", () => {
         addRow().querySelector("input").focus();
+        invalidate();
         saveDraft();
     });
 
@@ -335,7 +318,7 @@
         done.disabled = true;
         status.textContent = "Calculating package hashes…";
         try {
-            const response = await fetch("/prepare_package_offer", {
+            const response = await fetch("/prepare_subpackages", {
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
                 body: JSON.stringify(current)
@@ -343,13 +326,16 @@
             if (!response.ok) {
                 throw new Error((await response.text()).trim());
             }
-            const prepared = await response.text();
+            const prepared = await response.json();
             if (JSON.stringify(readRows()) !== JSON.stringify(current)) {
-                status.textContent = "The table changed. Click Generate Packages Message again to update the offer.";
+                status.textContent = "The table changed. Click Generate Message again to update the offer.";
                 return;
             }
-            offer.value = prepared;
-            status.textContent = "Hashes calculated. Review the offer below, then send it to the agent.";
+            offer.value = JSON.stringify(prepared.packagesAvailable, null, 2);
+            config.value = JSON.stringify(prepared.agentRemoteConfig, null, 2);
+            generated = true;
+            try { sessionStorage.setItem(messageKey, JSON.stringify({rows: current, offer: offer.value, config: config.value})); } catch {}
+            status.textContent = "Messages generated. Review both below; send configuration before the package offer.";
         } catch (error) {
             status.textContent = error.message;
         } finally {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 const maxPackageDownloadBytes = 128 << 20
@@ -36,6 +37,7 @@ type packageRow struct {
 	Name        string `json:"name"`
 	Version     string `json:"version"`
 	DownloadURL string `json:"downloadUrl"`
+	Enabled     bool   `json:"enabled"`
 }
 
 func preparePackageOffer(client *http.Client) http.HandlerFunc {
@@ -67,6 +69,65 @@ func preparePackageOffer(client *http.Client) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(body)
+	}
+}
+
+// prepareSubpackages generates both complete assignment snapshots from one
+// validated set of rows. It never sends either message.
+func prepareSubpackages(client *http.Client) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if mediaType != "application/json" {
+			http.Error(w, "Expected application/json", http.StatusUnsupportedMediaType)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		var rows []packageRow
+		decoder := json.NewDecoder(r.Body)
+		if err := decoder.Decode(&rows); err != nil || rows == nil || len(rows) > 32 || decoder.Decode(new(json.RawMessage)) != io.EOF {
+			http.Error(w, "Expected an array of up to 32 package rows", http.StatusBadRequest)
+			return
+		}
+		for i, row := range rows {
+			if !strings.HasPrefix(strings.TrimSpace(row.Name), "splunk_ta:") || strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(row.Name), "splunk_ta:")) == "" {
+				http.Error(w, fmt.Sprintf("row %d needs a TA name such as splunk_ta:Splunk_TA_nix", i+1), http.StatusBadRequest)
+				return
+			}
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+		defer cancel()
+		offer, err := packageOfferFromRows(ctx, client, rows)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		configs := &protobufs.AgentConfigMap{ConfigMap: make(map[string]*protobufs.AgentConfigObject, len(rows))}
+		for _, row := range rows {
+			state := "disabled"
+			if row.Enabled {
+				state = "enabled"
+			}
+			configs.ConfigMap[strings.TrimSpace(row.Name)] = &protobufs.AgentConfigObject{Body: []byte("[install]\nstate = " + state + "\n"), Role: "addon-config", ContentType: "text/yaml"}
+		}
+		encoded, err := (proto.MarshalOptions{Deterministic: true}).Marshal(configs)
+		if err != nil {
+			http.Error(w, "Cannot encode configuration", http.StatusInternalServerError)
+			return
+		}
+		hash := sha256.Sum256(encoded)
+		marshaler := protojson.MarshalOptions{Indent: "  ", EmitDefaultValues: true}
+		offerJSON, err := marshaler.Marshal(offer)
+		if err != nil {
+			http.Error(w, "Cannot encode package offer", http.StatusInternalServerError)
+			return
+		}
+		configJSON, err := marshaler.Marshal(&protobufs.AgentRemoteConfig{Config: configs, ConfigHash: hash[:]})
+		if err != nil {
+			http.Error(w, "Cannot encode configuration", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]json.RawMessage{"packagesAvailable": offerJSON, "agentRemoteConfig": configJSON})
 	}
 }
 
