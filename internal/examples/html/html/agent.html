@@ -207,7 +207,6 @@
     </table>
     <p>Enter TA package names such as <code>splunk_ta:Splunk_TA_nix</code>. The checkbox sets <code>[install] state</code>. Generating prepares both complete maps; it does not send them.</p>
 <p>Each message is a complete assignment: omitted packages can be removed, and omitted remote configuration entries can be cleared. Both snapshots are sent together in one message.</p>
-    <button type="button" id="package-save">Save table</button>
     <button type="submit" id="package-done">Generate Message</button>
     <p id="package-prepare-status" role="status"></p>
 </form>
@@ -239,7 +238,6 @@
     const offer = document.getElementById("packages_available");
     const config = document.getElementById("remote-config-json");
     const tableURL = "/subpackage_table?instanceid=" + encodeURIComponent(form.dataset.agent);
-    const save = document.getElementById("package-save");
     const messageKey = "opamp-subpackage-messages:" + form.dataset.agent;
     let generated = false;
 
@@ -275,7 +273,6 @@
 
     let loading = true;
     done.disabled = true;
-    save.disabled = true;
     document.getElementById("package-add-row").disabled = true;
     async function loadTable() {
         try {
@@ -304,7 +301,6 @@
             status.textContent = response.status === 404 ? "No saved table yet." : "Saved table loaded.";
             loading = false;
             done.disabled = false;
-            save.disabled = false;
             document.getElementById("package-add-row").disabled = false;
         } catch (error) {
             status.textContent = error.message + "; reload the page to retry.";
@@ -322,23 +318,19 @@
         addRow().querySelector("input").focus();
         invalidate();
     });
-    save.addEventListener("click", async () => {
-        const current = readRows();
-        save.disabled = true;
-        try {
-            const response = await fetch(tableURL, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(current)});
-            if (!response.ok) throw new Error((await response.text()).trim());
-            status.textContent = JSON.stringify(current) === JSON.stringify(readRows()) ? "Table saved." : "The table changed while saving; save again.";
-        } catch (error) { status.textContent = error.message; }
-        finally { save.disabled = false; }
-    });
-
     form.addEventListener("submit", async event => {
         event.preventDefault();
         const current = readRows();
         done.disabled = true;
-        status.textContent = "Calculating package hashes…";
+        status.textContent = "Saving table…";
         try {
+            const saved = await fetch(tableURL, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(current)});
+            if (!saved.ok) throw new Error("Could not save table: " + (await saved.text()).trim());
+            if (JSON.stringify(readRows()) !== JSON.stringify(current)) {
+                status.textContent = "The table changed while saving. Click Generate Message again.";
+                return;
+            }
+            status.textContent = "Table saved. Calculating package hashes…";
             const response = await fetch("/prepare_subpackages", {
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
@@ -356,7 +348,7 @@
             config.value = JSON.stringify(prepared.agentRemoteConfig, null, 2);
             generated = true;
             try { sessionStorage.setItem(messageKey, JSON.stringify({rows: current, offer: offer.value, config: config.value})); } catch {}
-            status.textContent = "Messages generated. Review both below, then send them together.";
+            status.textContent = "Table saved and messages generated. Review both below, then send them together.";
         } catch (error) {
             status.textContent = error.message;
         } finally {
