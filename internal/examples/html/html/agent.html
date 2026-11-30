@@ -371,6 +371,24 @@
 <p>The agent has not reported package statuses yet.</p>
 {{end}}
 
+<h4>Effective configuration reported by agent</h4>
+{{if .EffectiveConfigReported}}
+    {{if .EffectiveConfigEntries}}
+    <table class="config-table" border="1" style="border-collapse: collapse; width: 100%">
+        <thead><tr><th>Name</th><th>Role</th><th>Content type</th><th>Configuration</th></tr></thead>
+        <tbody>
+        {{range .EffectiveConfigEntries}}
+        <tr><td>{{if .Name}}{{.Name}}{{else}}(default){{end}}</td><td>{{.Role}}</td><td>{{.ContentType}}</td><td><pre>{{.Body}}</pre></td></tr>
+        {{end}}
+        </tbody>
+    </table>
+    {{else}}
+    <p>The agent reported an empty effective configuration.</p>
+    {{end}}
+{{else}}
+<p>The agent has not reported an effective configuration yet.</p>
+{{end}}
+
 </details>
 
 <details class="agent-section">

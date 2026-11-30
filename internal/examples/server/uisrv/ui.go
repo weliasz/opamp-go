@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -44,10 +45,19 @@ const examplePackagesAvailableJSON = `{
 
 type agentPageData struct {
 	*data.Agent
-	PackagesAvailableJSON  string
-	PackagesAvailableError string
-	AgentAcceptsPackages   bool
-	PackageStatusesJSON    string
+	PackagesAvailableJSON   string
+	PackagesAvailableError  string
+	AgentAcceptsPackages    bool
+	PackageStatusesJSON     string
+	EffectiveConfigReported bool
+	EffectiveConfigEntries  []effectiveConfigEntry
+}
+
+type effectiveConfigEntry struct {
+	Name        string
+	Role        string
+	ContentType string
+	Body        string
 }
 
 func Start(rootDir, tablesDir string) {
@@ -122,11 +132,21 @@ func renderAgentPage(w http.ResponseWriter, agent *data.Agent, packagesJSON, pac
 	if status := agent.Status.GetPackageStatuses(); status != nil {
 		statusJSON = (protojson.MarshalOptions{Indent: "  ", EmitDefaultValues: true}).Format(status)
 	}
+	var entries []effectiveConfigEntry
+	effective := agent.Status.GetEffectiveConfig()
+	if effective != nil && effective.ConfigMap != nil {
+		for name, config := range effective.ConfigMap.ConfigMap {
+			entries = append(entries, effectiveConfigEntry{Name: name, Role: config.GetRole(), ContentType: config.GetContentType(), Body: string(config.GetBody())})
+		}
+		sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
+	}
 	renderTemplate(w, "agent.html", agentPageData{
-		Agent:                  agent,
-		PackageStatusesJSON:    statusJSON,
-		PackagesAvailableJSON:  packagesJSON,
-		PackagesAvailableError: packagesError,
+		Agent:                   agent,
+		PackageStatusesJSON:     statusJSON,
+		EffectiveConfigReported: effective != nil && effective.ConfigMap != nil,
+		EffectiveConfigEntries:  entries,
+		PackagesAvailableJSON:   packagesJSON,
+		PackagesAvailableError:  packagesError,
 		AgentAcceptsPackages: agent.Status != nil &&
 			agent.Status.Capabilities&uint64(protobufs.AgentCapabilities_AgentCapabilities_AcceptsPackages) != 0,
 	})
