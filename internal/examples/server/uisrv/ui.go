@@ -67,6 +67,7 @@ func Start(rootDir, manifestPath string) {
 	mux.HandleFunc("/send_packages_available", sendPackagesAvailable)
 	mux.HandleFunc("POST /prepare_package_offer", preparePackageOffer(packageDownloadClient))
 	mux.HandleFunc("POST /prepare_subpackages", prepareSubpackages(packageDownloadClient))
+	mux.HandleFunc("POST /send_subpackages", sendSubpackages)
 	srv = &http.Server{
 		Addr:    "0.0.0.0:4321",
 		Handler: mux,

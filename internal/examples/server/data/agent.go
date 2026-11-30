@@ -270,6 +270,21 @@ func (agent *Agent) SendPackagesAvailable(ctx context.Context, packages *protobu
 	return agent.conn.Send(ctx, &protobufs.ServerToAgent{InstanceUid: agent.InstanceId[:], PackagesAvailable: packages})
 }
 
+// SendPackageConfig sends both snapshots in a single OpAMP message and retains
+// the accepted configuration for subsequent agent status exchanges.
+func (agent *Agent) SendPackageConfig(ctx context.Context, packages *protobufs.PackagesAvailable, config *protobufs.AgentRemoteConfig) error {
+	agent.mux.Lock()
+	defer agent.mux.Unlock()
+	message := &protobufs.ServerToAgent{InstanceUid: agent.InstanceId[:], PackagesAvailable: packages, RemoteConfig: config}
+	if err := agent.conn.Send(ctx, message); err != nil {
+		return err
+	}
+	agent.customConfig = proto.Clone(config.Config).(*protobufs.AgentConfigMap)
+	agent.CustomInstanceConfig = string(config.Config.GetConfigMap()[""].GetBody())
+	agent.remoteConfig = proto.Clone(config).(*protobufs.AgentRemoteConfig)
+	return nil
+}
+
 func notifyStatusWatchers(statusUpdateWatchers []chan<- struct{}) {
 	// Notify everyone who is waiting on this Agent's status updates.
 	for _, ch := range statusUpdateWatchers {

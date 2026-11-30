@@ -206,7 +206,7 @@
         <tfoot><tr><td colspan="4"></td><td><button type="button" id="package-add-row">Add package</button></td></tr></tfoot>
     </table>
     <p>Enter TA package names such as <code>splunk_ta:Splunk_TA_nix</code>. The checkbox sets <code>[install] state</code>. Generating prepares both complete maps; it does not send them.</p>
-<p>Each message is a complete assignment: omitted packages can be removed, and omitted remote configuration entries can be cleared. Send configuration before packages to ensure a disabled TA is never installed enabled.</p>
+<p>Each message is a complete assignment: omitted packages can be removed, and omitted remote configuration entries can be cleared. Both snapshots are sent together in one message.</p>
     <button type="submit" id="package-done">Generate Message</button>
     <p id="package-prepare-status" role="status"></p>
 </form>
@@ -219,17 +219,13 @@
         <td><button type="button">Remove</button></td>
     </tr>
 </template>
-<form action="/save_config" method="post" onsubmit="return confirm('Send this complete configuration map to the agent?')">
+<form action="/send_subpackages" method="post" onsubmit="return confirm('Send both complete package and configuration assignments to the agent?')">
     <input type="hidden" name="instanceid" value="{{.InstanceIdStr}}">
     <label for="remote-config-json">AgentRemoteConfig JSON:</label><br>
     <textarea id="remote-config-json" name="remote_config_json" rows="12" style="width:100%;box-sizing:border-box" required></textarea><br>
-    <button type="submit">Send Configuration Message</button>
-</form>
-<form action="/send_packages_available" method="post" onsubmit="return confirm('Send this package offer to the agent?')">
-    <input type="hidden" name="instanceid" value="{{ .InstanceIdStr }}"/>
     <label for="packages_available">PackagesAvailable JSON:</label><br/>
     <textarea id="packages_available" name="packages_available" rows="18" style="width:100%;box-sizing:border-box">{{.PackagesAvailableJSON}}</textarea><br/>
-    <input type="submit" value="Send PackagesAvailable" />
+    <button type="submit">Send ServerToAgent</button>
 </form>
 
 <script>
@@ -335,7 +331,7 @@
             config.value = JSON.stringify(prepared.agentRemoteConfig, null, 2);
             generated = true;
             try { sessionStorage.setItem(messageKey, JSON.stringify({rows: current, offer: offer.value, config: config.value})); } catch {}
-            status.textContent = "Messages generated. Review both below; send configuration before the package offer.";
+            status.textContent = "Messages generated. Review both below, then send them together.";
         } catch (error) {
             status.textContent = error.message;
         } finally {

@@ -61,6 +61,15 @@ func (agents *Agents) SendPackagesAvailableToAgent(
 	return nil
 }
 
+// SendPackageConfigToAgent sends a complete package and configuration snapshot.
+func (agents *Agents) SendPackageConfigToAgent(ctx context.Context, id InstanceId, packages *protobufs.PackagesAvailable, config *protobufs.AgentRemoteConfig) error {
+	agent := agents.FindAgent(id)
+	if agent == nil {
+		return fmt.Errorf("agent %x is disconnected", id)
+	}
+	return agent.SendPackageConfig(ctx, packages, config)
+}
+
 func (agents *Agents) SetCustomConfigForAgent(
 	agentId InstanceId,
 	config *protobufs.AgentConfigMap,
