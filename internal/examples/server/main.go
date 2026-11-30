@@ -22,6 +22,8 @@ func main() {
 	flag.BoolVar(&noTLS, "no-tls", false, "Serve the OpAMP endpoint without TLS, accepting plaintext (ws://) connections. Useful when testing OpAMP clients that do not support TLS yet.")
 
 	tablesDir := flag.String("subpackage-tables-dir", "./subpackage-tables", "Directory for saved subpackage tables.")
+	artifactDir := flag.String("artifact-dir", "", "Directory of TA archives available in the package picker.")
+	artifactURL := flag.String("artifact-base-url", "", "Agent-reachable base URL for files in artifact-dir.")
 	flag.Parse()
 
 	curDir, err := os.Getwd()
@@ -31,7 +33,7 @@ func main() {
 
 	logger.Println("OpAMP Server starting...")
 
-	uisrv.Start(curDir, *tablesDir)
+	uisrv.Start(curDir, *tablesDir, *artifactDir, *artifactURL)
 	opampSrv := opampsrv.NewServer(&data.AllAgents, emitMetrics)
 	opampSrv.Start(noTLS)
 

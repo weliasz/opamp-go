@@ -210,6 +210,16 @@
     <button type="submit" id="package-done">Generate Message</button>
     <p id="package-prepare-status" role="status"></p>
 </form>
+<dialog id="package-picker" aria-labelledby="package-picker-title">
+    <h4 id="package-picker-title">Choose a TA archive</h4>
+    <p>Select an archive from the server's package directory.</p>
+    <label for="package-picker-list">Available files</label><br>
+    <select id="package-picker-list" size="7" style="min-width: 28rem; max-width: 100%"></select>
+    <p id="package-picker-status" role="status"></p>
+    <button type="button" id="package-picker-add" disabled>Add selected</button>
+    <button type="button" id="package-picker-manual">Add empty row</button>
+    <button type="button" id="package-picker-cancel">Cancel</button>
+</dialog>
 <template id="package-table-row">
     <tr>
         <td><input name="name" aria-label="Name" placeholder="splunk_ta:Splunk_TA_nix" required></td>
@@ -313,11 +323,48 @@
             try { sessionStorage.setItem(messageKey, JSON.stringify({rows: readRows(), offer: offer.value, config: config.value})); } catch {}
         }
     });
-    document.getElementById("package-add-row").addEventListener("click", () => {
+    const picker = document.getElementById("package-picker");
+    const pickerList = document.getElementById("package-picker-list");
+    const pickerStatus = document.getElementById("package-picker-status");
+    const pickerAdd = document.getElementById("package-picker-add");
+    let archives = [];
+    document.getElementById("package-add-row").addEventListener("click", async () => {
         if (loading) return;
+        pickerList.replaceChildren();
+        pickerAdd.disabled = true;
+        pickerStatus.textContent = "Loading available archives…";
+        picker.showModal();
+        try {
+            const response = await fetch("/available_ta_archives");
+            if (!response.ok) throw new Error((await response.text()).trim());
+            archives = await response.json();
+            for (const [index, archive] of archives.entries()) {
+                const option = document.createElement("option");
+                option.value = String(index);
+                option.textContent = archive.file + (archive.error ? " — " + archive.error : " — " + archive.name + (archive.version ? " " + archive.version : " (enter version)"));
+                option.disabled = Boolean(archive.error);
+                pickerList.append(option);
+            }
+            pickerStatus.textContent = archives.length ? "Choose a file and add it to the table." : "No TA archives found. You can add an empty row.";
+        } catch (error) { pickerStatus.textContent = error.message; }
+    });
+    pickerList.addEventListener("change", () => { pickerAdd.disabled = pickerList.selectedIndex < 0 || pickerList.selectedOptions[0].disabled; });
+    pickerAdd.addEventListener("click", () => {
+        const archive = archives[Number(pickerList.value)];
+        if (!archive || archive.error) return;
+        const current = readRows();
+        if (current.some(row => row.name === archive.name)) { pickerStatus.textContent = "That TA is already in the table."; return; }
+        if (rows.rows.length === 1 && !current[0].name && !current[0].version && !current[0].downloadUrl) rows.rows[0].remove();
+        addRow({name: archive.name, version: archive.version, downloadUrl: archive.downloadUrl, enabled: true});
+        invalidate();
+        picker.close();
+    });
+    document.getElementById("package-picker-manual").addEventListener("click", () => {
         addRow().querySelector("input").focus();
         invalidate();
+        picker.close();
     });
+    document.getElementById("package-picker-cancel").addEventListener("click", () => picker.close());
     form.addEventListener("submit", async event => {
         event.preventDefault();
         const current = readRows();

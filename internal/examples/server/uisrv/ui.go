@@ -60,7 +60,7 @@ type effectiveConfigEntry struct {
 	Body        string
 }
 
-func Start(rootDir, tablesDir string) {
+func Start(rootDir, tablesDir, artifactDir, artifactURL string) {
 	tableStoreDir = tablesDir
 	htmlDir = path.Join(rootDir, "uisrv/html")
 
@@ -75,6 +75,7 @@ func Start(rootDir, tablesDir string) {
 	mux.HandleFunc("/send_packages_available", sendPackagesAvailable)
 	mux.HandleFunc("POST /prepare_package_offer", preparePackageOffer(packageDownloadClient))
 	mux.HandleFunc("POST /prepare_subpackages", prepareSubpackages(packageDownloadClient))
+	mux.HandleFunc("GET /available_ta_archives", availableTAArchives(artifactDir, artifactURL))
 	mux.HandleFunc("GET /subpackage_table", loadSubpackageTable)
 	mux.HandleFunc("PUT /subpackage_table", saveSubpackageTable)
 	mux.HandleFunc("POST /send_subpackages", sendSubpackages)
