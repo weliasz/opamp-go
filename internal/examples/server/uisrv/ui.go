@@ -21,9 +21,8 @@ import (
 )
 
 var (
-	htmlDir         string
-	packageManifest string
-	srv             *http.Server
+	htmlDir string
+	srv     *http.Server
 )
 
 var logger = log.New(log.Default().Writer(), "[UI] ", log.Default().Flags()|log.Lmsgprefix|log.Lmicroseconds)
@@ -48,12 +47,11 @@ type agentPageData struct {
 	PackagesAvailableJSON  string
 	PackagesAvailableError string
 	AgentAcceptsPackages   bool
-	DiskOffersEnabled      bool
 	PackageStatusesJSON    string
 }
 
-func Start(rootDir, manifestPath string) {
-	packageManifest = manifestPath
+func Start(rootDir, tablesDir string) {
+	tableStoreDir = tablesDir
 	htmlDir = path.Join(rootDir, "uisrv/html")
 
 	mux := http.NewServeMux()
@@ -67,6 +65,8 @@ func Start(rootDir, manifestPath string) {
 	mux.HandleFunc("/send_packages_available", sendPackagesAvailable)
 	mux.HandleFunc("POST /prepare_package_offer", preparePackageOffer(packageDownloadClient))
 	mux.HandleFunc("POST /prepare_subpackages", prepareSubpackages(packageDownloadClient))
+	mux.HandleFunc("GET /subpackage_table", loadSubpackageTable)
+	mux.HandleFunc("PUT /subpackage_table", saveSubpackageTable)
 	mux.HandleFunc("POST /send_subpackages", sendSubpackages)
 	srv = &http.Server{
 		Addr:    "0.0.0.0:4321",
@@ -124,7 +124,6 @@ func renderAgentPage(w http.ResponseWriter, agent *data.Agent, packagesJSON, pac
 	}
 	renderTemplate(w, "agent.html", agentPageData{
 		Agent:                  agent,
-		DiskOffersEnabled:      packageManifest != "",
 		PackageStatusesJSON:    statusJSON,
 		PackagesAvailableJSON:  packagesJSON,
 		PackagesAvailableError: packagesError,
@@ -194,13 +193,7 @@ func sendPackagesAvailable(w http.ResponseWriter, r *http.Request) {
 
 	packagesJSON := r.PostForm.Get("packages_available")
 	var packages protobufs.PackagesAvailable
-	var errOffer error
-	if r.PostForm.Get("source") == "disk" {
-		packagesJSON = examplePackagesAvailableJSON
-		errOffer = loadPackageManifest(packageManifest, &packages)
-	} else {
-		errOffer = protojson.Unmarshal([]byte(packagesJSON), &packages)
-	}
+	errOffer := protojson.Unmarshal([]byte(packagesJSON), &packages)
 	if errOffer != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		renderAgentPage(w, agent, packagesJSON, fmt.Sprintf("Could not load package offer: %v", errOffer))

@@ -207,6 +207,7 @@
     </table>
     <p>Enter TA package names such as <code>splunk_ta:Splunk_TA_nix</code>. The checkbox sets <code>[install] state</code>. Generating prepares both complete maps; it does not send them.</p>
 <p>Each message is a complete assignment: omitted packages can be removed, and omitted remote configuration entries can be cleared. Both snapshots are sent together in one message.</p>
+    <button type="button" id="package-save">Save table</button>
     <button type="submit" id="package-done">Generate Message</button>
     <p id="package-prepare-status" role="status"></p>
 </form>
@@ -237,7 +238,8 @@
     const done = document.getElementById("package-done");
     const offer = document.getElementById("packages_available");
     const config = document.getElementById("remote-config-json");
-    const draftKey = "opamp-package-rows:" + form.dataset.agent;
+    const tableURL = "/subpackage_table?instanceid=" + encodeURIComponent(form.dataset.agent);
+    const save = document.getElementById("package-save");
     const messageKey = "opamp-subpackage-messages:" + form.dataset.agent;
     let generated = false;
 
@@ -256,14 +258,6 @@
         ));
     }
 
-    function saveDraft() {
-        try {
-            sessionStorage.setItem(draftKey, JSON.stringify(readRows()));
-        } catch {
-            // The editor also works when storage is unavailable.
-        }
-    }
-
     function addRow(values = {}) {
         const row = rowTemplate.content.firstElementChild.cloneNode(true);
         for (const input of row.querySelectorAll("input")) {
@@ -273,39 +267,70 @@
         row.querySelector("button").addEventListener("click", () => {
             row.remove();
             invalidate();
-            saveDraft();
+
         });
         rows.append(row);
         return row;
     }
 
-    let draft;
-    try {
-        draft = JSON.parse(sessionStorage.getItem(draftKey));
-    } catch {
-        // Start with a blank row if the draft could not be read.
-    }
-    for (const row of Array.isArray(draft) ? draft : [{}]) {
-        addRow(row);
-    }
-    try {
-        const saved = JSON.parse(sessionStorage.getItem(messageKey));
-        if (saved && JSON.stringify(saved.rows) === JSON.stringify(readRows())) {
-            offer.value = saved.offer;
-            config.value = saved.config;
-            generated = true;
+    let loading = true;
+    done.disabled = true;
+    save.disabled = true;
+    document.getElementById("package-add-row").disabled = true;
+    async function loadTable() {
+        try {
+            const response = await fetch(tableURL);
+            if (!response.ok && response.status !== 404) throw new Error("Could not load saved table");
+            let saved;
+            if (response.status === 404) {
+                try { saved = JSON.parse(sessionStorage.getItem("opamp-package-rows:" + form.dataset.agent)); } catch {}
+                if (!Array.isArray(saved)) saved = [{}];
+                else {
+                    const migration = await fetch(tableURL, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(saved)});
+                    if (!migration.ok) throw new Error("Could not save the existing table");
+                    sessionStorage.removeItem("opamp-package-rows:" + form.dataset.agent);
+                }
+            } else saved = await response.json();
+            if (!Array.isArray(saved)) throw new Error("Saved table is invalid");
+            for (const row of saved) addRow(row);
+            try {
+                const messages = JSON.parse(sessionStorage.getItem(messageKey));
+                if (messages && JSON.stringify(messages.rows) === JSON.stringify(readRows())) {
+                    offer.value = messages.offer;
+                    config.value = messages.config;
+                    generated = true;
+                }
+            } catch {}
+            status.textContent = response.status === 404 ? "No saved table yet." : "Saved table loaded.";
+            loading = false;
+            done.disabled = false;
+            save.disabled = false;
+            document.getElementById("package-add-row").disabled = false;
+        } catch (error) {
+            status.textContent = error.message + "; reload the page to retry.";
         }
-    } catch {}
-    form.addEventListener("input", () => { invalidate(); saveDraft(); });
+    }
+    loadTable();
+    form.addEventListener("input", invalidate);
     for (const field of [offer, config]) field.addEventListener("input", () => {
         if (generated) {
             try { sessionStorage.setItem(messageKey, JSON.stringify({rows: readRows(), offer: offer.value, config: config.value})); } catch {}
         }
     });
     document.getElementById("package-add-row").addEventListener("click", () => {
+        if (loading) return;
         addRow().querySelector("input").focus();
         invalidate();
-        saveDraft();
+    });
+    save.addEventListener("click", async () => {
+        const current = readRows();
+        save.disabled = true;
+        try {
+            const response = await fetch(tableURL, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(current)});
+            if (!response.ok) throw new Error((await response.text()).trim());
+            status.textContent = JSON.stringify(current) === JSON.stringify(readRows()) ? "Table saved." : "The table changed while saving; save again.";
+        } catch (error) { status.textContent = error.message; }
+        finally { save.disabled = false; }
     });
 
     form.addEventListener("submit", async event => {
@@ -341,13 +366,7 @@
 })();
 </script>
 
-{{if .DiskOffersEnabled}}
-<form action="/send_packages_available" method="post" onsubmit="return confirm('Send the package assignment from disk to this agent?')">
-    <input type="hidden" name="instanceid" value="{{.InstanceIdStr}}"/>
-    <input type="hidden" name="source" value="disk"/>
-    <button type="submit">Offer packages from disk</button>
-</form>
-{{end}}
+
 
 </details>
 
